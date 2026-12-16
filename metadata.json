@@ -1,0 +1,6 @@
+{
+  "name": "ProctorSheet Assessment",
+  "description": "Timed online quiz assessment platform with browser activity monitoring and direct Google Sheets synchronization via Google Apps Script.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

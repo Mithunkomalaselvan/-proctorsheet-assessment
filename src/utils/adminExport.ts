@@ -1,4 +1,5 @@
-import * as XLSX from 'xlsx';
+
+import ExcelJS from 'exceljs';
 import type {
   SheetActivityLog,
   SheetCandidateAnswer,
@@ -35,6 +36,7 @@ function writeCsv(headers: string[], rows: unknown[][], filename: string): void 
     ...rows.map((r) => r.map(escapeCsvCell).join(',')),
   ];
   const csvContent = '\uFEFF' + lines.join('\r\n');
+
   downloadBlob(
     new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }),
     filename
@@ -43,6 +45,40 @@ function writeCsv(headers: string[], rows: unknown[][], filename: string): void 
 
 function formatDateTag(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+async function downloadExcel(
+  workbook: ExcelJS.Workbook,
+  filename: string
+): Promise<void> {
+  const buffer = await workbook.xlsx.writeBuffer();
+
+  downloadBlob(
+    new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+    filename
+  );
+}
+
+function addSheet(
+  workbook: ExcelJS.Workbook,
+  name: string,
+  rows: unknown[][]
+): void {
+  const sheet = workbook.addWorksheet(name);
+  sheet.addRows(rows as any[][]);
+
+  if (sheet.rowCount > 0) {
+    const header = sheet.getRow(1);
+    header.font = { bold: true };
+    header.alignment = { vertical: 'middle', wrapText: true };
+  }
+
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  sheet.columns.forEach((column) => {
+    column.width = 20;
+  });
 }
 
 /* ============================================================================
@@ -108,15 +144,19 @@ export function exportCandidateResultsCsv(
   writeCsv(headers, rows, `candidate-results-${formatDateTag()}.csv`);
 }
 
-export function exportCandidateResultsXlsx(
+export async function exportCandidateResultsXlsx(
   results: SheetCandidateResult[],
   passingPercentage: number
-): void {
+): Promise<void> {
   const { headers, rows } = buildCandidateResultRows(results, passingPercentage);
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Candidate Results');
-  XLSX.writeFile(wb, `candidate-results-${formatDateTag()}.xlsx`);
+  const workbook = new ExcelJS.Workbook();
+
+  addSheet(workbook, 'Candidate Results', [headers, ...rows]);
+
+  await downloadExcel(
+    workbook,
+    `candidate-results-${formatDateTag()}.xlsx`
+  );
 }
 
 /* ============================================================================
@@ -185,25 +225,27 @@ export function exportIndividualCandidateReportCsv(
 
   const csvContent =
     '\uFEFF' + summaryRows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
+
   downloadBlob(
     new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }),
     `candidate-report-${safeName || candidate.submissionId}.csv`
   );
 }
 
-export function exportIndividualCandidateReportXlsx(
+export async function exportIndividualCandidateReportXlsx(
   candidate: SheetCandidateResult,
   answers: SheetCandidateAnswer[],
   logs: SheetActivityLog[],
   passingPercentage: number
-): void {
+): Promise<void> {
   const safeName = candidate.candidateName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-  const wb = XLSX.utils.book_new();
-  const profileSheet = XLSX.utils.aoa_to_sheet([
+  const workbook = new ExcelJS.Workbook();
+
+  addSheet(workbook, 'Candidate Summary', [
     ['Field', 'Value'],
     ['Submission ID', candidate.submissionId],
     ['Full Name', candidate.candidateName],
@@ -229,7 +271,7 @@ export function exportIndividualCandidateReportXlsx(
     ['Test Status', candidate.testStatus],
   ]);
 
-  const answersSheet = XLSX.utils.aoa_to_sheet([
+  addSheet(workbook, 'Question Review', [
     [
       'Question Number',
       'Question',
@@ -248,7 +290,7 @@ export function exportIndividualCandidateReportXlsx(
     ]),
   ]);
 
-  const logsSheet = XLSX.utils.aoa_to_sheet([
+  addSheet(workbook, 'Activity Logs', [
     ['Event ID', 'Event Type', 'Event Timestamp', 'Event Description'],
     ...logs.map((l) => [
       l.eventId,
@@ -258,10 +300,10 @@ export function exportIndividualCandidateReportXlsx(
     ]),
   ]);
 
-  XLSX.utils.book_append_sheet(wb, profileSheet, 'Candidate Summary');
-  XLSX.utils.book_append_sheet(wb, answersSheet, 'Question Review');
-  XLSX.utils.book_append_sheet(wb, logsSheet, 'Activity Logs');
-  XLSX.writeFile(wb, `candidate-report-${safeName || candidate.submissionId}.xlsx`);
+  await downloadExcel(
+    workbook,
+    `candidate-report-${safeName || candidate.submissionId}.xlsx`
+  );
 }
 
 /* ============================================================================
@@ -307,14 +349,18 @@ export function exportQuestionAnalyticsCsv(
   writeCsv(headers, rows, `question-analytics-${formatDateTag()}.csv`);
 }
 
-export function exportQuestionAnalyticsXlsx(
+export async function exportQuestionAnalyticsXlsx(
   questionStats: QuestionAnalyticsRow[]
-): void {
+): Promise<void> {
   const { headers, rows } = buildQuestionStatsRows(questionStats);
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Question Analytics');
-  XLSX.writeFile(wb, `question-analytics-${formatDateTag()}.xlsx`);
+  const workbook = new ExcelJS.Workbook();
+
+  addSheet(workbook, 'Question Analytics', [headers, ...rows]);
+
+  await downloadExcel(
+    workbook,
+    `question-analytics-${formatDateTag()}.xlsx`
+  );
 }
 
 /* ============================================================================
@@ -330,6 +376,7 @@ function buildActivityLogRows(logs: SheetActivityLog[]) {
     'Event Timestamp',
     'Event Description',
   ];
+
   const rows = logs.map((l) => [
     l.eventId,
     l.submissionId,
@@ -338,6 +385,7 @@ function buildActivityLogRows(logs: SheetActivityLog[]) {
     l.eventTimestamp,
     l.eventDescription,
   ]);
+
   return { headers, rows };
 }
 
@@ -346,19 +394,25 @@ export function exportActivityLogsCsv(logs: SheetActivityLog[]): void {
   writeCsv(headers, rows, `activity-logs-${formatDateTag()}.csv`);
 }
 
-export function exportActivityLogsXlsx(logs: SheetActivityLog[]): void {
+export async function exportActivityLogsXlsx(
+  logs: SheetActivityLog[]
+): Promise<void> {
   const { headers, rows } = buildActivityLogRows(logs);
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Activity Logs');
-  XLSX.writeFile(wb, `activity-logs-${formatDateTag()}.xlsx`);
+  const workbook = new ExcelJS.Workbook();
+
+  addSheet(workbook, 'Activity Logs', [headers, ...rows]);
+
+  await downloadExcel(
+    workbook,
+    `activity-logs-${formatDateTag()}.xlsx`
+  );
 }
 
 /* ============================================================================
- * 5. Consolidated Assessment Report (Multi-sheet XLSX + CSV)
+ * 5. Consolidated Assessment Report (Multi-sheet XLSX)
  * ============================================================================ */
 
-export function exportConsolidatedReportXlsx(params: {
+export async function exportConsolidatedReportXlsx(params: {
   kpis: OverviewKpis;
   results: SheetCandidateResult[];
   answers: SheetCandidateAnswer[];
@@ -366,11 +420,20 @@ export function exportConsolidatedReportXlsx(params: {
   questionStats: QuestionAnalyticsRow[];
   passingPercentage: number;
   syncedAtIso: string;
-}): void {
-  const { kpis, results, answers, logs, questionStats, passingPercentage, syncedAtIso } = params;
-  const wb = XLSX.utils.book_new();
+}): Promise<void> {
+  const {
+    kpis,
+    results,
+    answers,
+    logs,
+    questionStats,
+    passingPercentage,
+    syncedAtIso,
+  } = params;
 
-  const kpiSheet = XLSX.utils.aoa_to_sheet([
+  const workbook = new ExcelJS.Workbook();
+
+  addSheet(workbook, 'Executive KPIs', [
     ['Metric', 'Value'],
     ['Synced At', syncedAtIso],
     ['Passing Percentage Threshold', `${passingPercentage}%`],
@@ -391,13 +454,19 @@ export function exportConsolidatedReportXlsx(params: {
     ['Total Right Click Attempts', kpis.totalRightClicks],
   ]);
 
-  const resData = buildCandidateResultRows(results, passingPercentage);
-  const resSheet = XLSX.utils.aoa_to_sheet([resData.headers, ...resData.rows]);
+  const resultData = buildCandidateResultRows(results, passingPercentage);
+  addSheet(workbook, 'Candidate Results', [
+    resultData.headers,
+    ...resultData.rows,
+  ]);
 
-  const qData = buildQuestionStatsRows(questionStats);
-  const qSheet = XLSX.utils.aoa_to_sheet([qData.headers, ...qData.rows]);
+  const questionData = buildQuestionStatsRows(questionStats);
+  addSheet(workbook, 'Question Analytics', [
+    questionData.headers,
+    ...questionData.rows,
+  ]);
 
-  const ansSheet = XLSX.utils.aoa_to_sheet([
+  addSheet(workbook, 'Candidate Answers', [
     [
       'Submission ID',
       'Candidate Name',
@@ -421,13 +490,13 @@ export function exportConsolidatedReportXlsx(params: {
   ]);
 
   const logData = buildActivityLogRows(logs);
-  const logSheet = XLSX.utils.aoa_to_sheet([logData.headers, ...logData.rows]);
+  addSheet(workbook, 'Activity Logs', [
+    logData.headers,
+    ...logData.rows,
+  ]);
 
-  XLSX.utils.book_append_sheet(wb, kpiSheet, 'Executive KPIs');
-  XLSX.utils.book_append_sheet(wb, resSheet, 'Candidate Results');
-  XLSX.utils.book_append_sheet(wb, qSheet, 'Question Analytics');
-  XLSX.utils.book_append_sheet(wb, ansSheet, 'Candidate Answers');
-  XLSX.utils.book_append_sheet(wb, logSheet, 'Activity Logs');
-
-  XLSX.writeFile(wb, `consolidated-assessment-report-${formatDateTag()}.xlsx`);
+  await downloadExcel(
+    workbook,
+    `consolidated-assessment-report-${formatDateTag()}.xlsx`
+  );
 }
